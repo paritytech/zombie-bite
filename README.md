@@ -308,19 +308,14 @@ touch /tmp/base_path/stop.txt
 
 ##### Log level:
 
-By default the relaychain nodes are spawned with this log levels:
+By default the relaychain nodes and parachain collators of the bitten network get no `-l` arg, so they log at the binary's default level (`info`).
+
+To get more, set `RUST_LOG_RC` (relaychain nodes) and/or `RUST_LOG_COL` (collators) to a `-l` value, e.g.:
 
 ```sh
-babe=trace,grandpa=trace,runtime=debug,consensus::common=trace,parachain=debug,sync=debug
+RUST_LOG_RC="babe=debug,runtime=debug,parachain=debug"
+RUST_LOG_COL="aura=debug,runtime=debug,parachain=debug,xcm=debug"
 ```
-_but_ you can override those by setting the `RUST_LOG_RC` env, since the script will inject that env into the spawning logic.
-
-And the parachain collators with this log levels:
-
-```sh
-aura=debug,runtime=debug,cumulus-consensus=trace,consensus::common=trace,parachain::collation-generation=trace,parachain::collator-protocol=trace,parachain=debug,xcm=trace
-```
-_but_ you can override those by setting the `RUST_LOG_COL` env, since the script will inject that env into the spawning logic.
 
 
 ##### Override / Inject Keys:
@@ -334,8 +329,8 @@ You can check the keys we override/inject by default (for both [relaychain](http
 Zombie-bite _reads_ a few __env vars__ to allow users to customize th behavior:
 
 - ZOMBIE_BITE_BASE_PATH: base_path to use.
-- RUST_LOG_RC: log level to set in the relaychain nodes.
-- RUST_LOG_COL: log level to set in the collator.
+- RUST_LOG_RC: `-l` value for the relaychain nodes (unset: binary default).
+- RUST_LOG_COL: `-l` value for the collators (unset: binary default).
 - ZOMBIE_BITE_RC_PORT: port to use for `alice`. (__deprecated__)
 - ZOMBIE_BITE_ALICE_PORT: port to use for `alice`.
 - ZOMBIE_BITE_BOB_PORT: port to use for `bob`.

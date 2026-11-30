@@ -10,6 +10,12 @@ and, starting with 0.5.0, `zombie-bite-core` (the library it is built on).
 
 ## [Unreleased]
 
+### Changed
+
+- The bitten network's relay nodes and collators no longer get a `-l` with
+  `debug` targets, so they log at the binary's default level. Set `RUST_LOG_RC`
+  / `RUST_LOG_COL` to get more.
+
 ## [0.7.1] - 2026-11-17
 
 ### Fixed
