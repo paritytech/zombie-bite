@@ -8,7 +8,7 @@ use std::{
 };
 
 use crate::config::{get_state_pruning_config, Parachain, Relaychain};
-use crate::utils::get_random_port;
+use crate::utils::{get_random_port, spec_chain_id, WESTEND_SPEC_ID};
 
 use reqwest::Url;
 use tracing::{debug, error, info, trace, warn};
@@ -49,6 +49,15 @@ async fn rc_epoch_duration(relaychain: &Relaychain) -> u64 {
             );
             fallback
         }
+    }
+}
+
+async fn is_westend(relaychain: &Relaychain) -> bool {
+    match relaychain.chain_spec() {
+        Some(spec) => spec_chain_id(spec)
+            .await
+            .is_ok_and(|id| id == WESTEND_SPEC_ID),
+        None => matches!(relaychain, Relaychain::Westend { .. }),
     }
 }
 
@@ -102,9 +111,9 @@ pub async fn sync_relay_only(
         rc_epoch_duration(relaychain).await.to_string(),
     ));
 
-    // if we are sync westend, let doppelganger know to bypass
-    // justification checks
-    if chain == "westend" {
+    // Westend's GRANDPA history has a forced authority change, so a warp proof
+    // from genesis doesn't verify: doppelganger skips the justification checks.
+    if is_westend(relaychain).await {
         env.push(("ZOMBIE_IS_WESTEND".into(), "1".into()));
     }
 
@@ -319,5 +328,28 @@ async fn is_syncing(url: Url) -> bool {
     } else {
         // Error getting metric
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn westend_by_name_or_by_chain_spec() {
+        let dir = std::env::temp_dir().join(format!("zb-is-westend-{}", std::process::id()));
+        tokio::fs::create_dir_all(&dir).await.unwrap();
+        let spec = |id: &str| {
+            let path = dir.join(format!("{id}.json"));
+            std::fs::write(&path, format!(r#"{{"id": "{id}"}}"#)).unwrap();
+            Relaychain::new_custom("stack", path.to_string_lossy(), "wss://rpc", None, None)
+        };
+
+        assert!(is_westend(&Relaychain::new("westend")).await);
+        assert!(is_westend(&spec("westend2")).await);
+        assert!(!is_westend(&spec("paseo")).await);
+        assert!(!is_westend(&Relaychain::new("paseo")).await);
+
+        tokio::fs::remove_dir_all(&dir).await.unwrap();
     }
 }

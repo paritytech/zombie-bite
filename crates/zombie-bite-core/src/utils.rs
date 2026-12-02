@@ -76,6 +76,21 @@ impl ValidatorKeys {
     }
 }
 
+pub const WESTEND_SPEC_ID: &str = "westend2";
+
+/// `id` of a chain-spec, which is the directory the node stores its db under.
+pub async fn spec_chain_id(spec_path: &str) -> Result<String, anyhow::Error> {
+    let content = fs::read_to_string(spec_path)
+        .await
+        .map_err(|e| anyhow!("can't read chain-spec {spec_path}: {e}"))?;
+    let spec: serde_json::Value = serde_json::from_str(&content)
+        .map_err(|e| anyhow!("chain-spec {spec_path} is not valid json: {e}"))?;
+    spec["id"]
+        .as_str()
+        .map(str::to_string)
+        .ok_or_else(|| anyhow!("chain-spec {spec_path} has no 'id'"))
+}
+
 /// Seed zombienet derives a node's keystore from: its name with the first
 /// letter capitalized, as a `//` hard derivation (`alice` -> `//Alice`).
 ///
