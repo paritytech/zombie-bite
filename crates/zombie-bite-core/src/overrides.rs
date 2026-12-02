@@ -203,6 +203,9 @@ pub const SUDO_FREE_BALANCE: u128 = 10_000_000 * 10u128.pow(10);
 /// `ExtraFlags` of an account created under the current balances logic.
 const ACCOUNT_FLAGS_NEW_LOGIC: u128 = 1 << 127;
 
+/// About 19 years of 6s blocks.
+const FORK_RETENTION_PERIOD: u32 = 100_000_000;
+
 /// `System::Account` entry for `account` (32 bytes, hex with or without
 /// `0x`) holding `free` and nothing else: the map key suffix
 /// (`blake2_128_concat` of the account) and the encoded `AccountInfo`
@@ -749,6 +752,15 @@ pub async fn generate_default_overrides_for_para(
         set.inject("Staking", "ForceEra", force_none(meta)?);
     }
 
+    // A bite copies a transaction-storage chain's state but not the data it stores, so a
+    // block due to prove old data can't be built and the chain stops. With this period no
+    // proof falls due.
+    set.set(
+        "TransactionStorage",
+        "RetentionPeriod",
+        hex::encode(FORK_RETENTION_PERIOD.encode()),
+    );
+
     if !keep_messaging_state {
         set.set(
             "ParachainSystem",
@@ -1212,6 +1224,24 @@ mod test {
                 serde_json::from_str(&tokio::fs::read_to_string(path).await.unwrap()).unwrap();
             assert_eq!(content["injects"][&force_era].as_str(), expected, "{name}");
         }
+    }
+
+    #[tokio::test]
+    async fn transaction_storage_retention_period_override() {
+        let rc = Relaychain::new("polkadot");
+        let dir = "/tmp/zombie-bite-test-retention-period";
+        tokio::fs::create_dir_all(dir).await.unwrap();
+
+        let para = crate::config::Parachain::new("bulletin");
+        let path = generate_default_overrides_for_para(dir, &para, &rc, None, None, false)
+            .await
+            .unwrap();
+        let content: Value =
+            serde_json::from_str(&tokio::fs::read_to_string(path).await.unwrap()).unwrap();
+        let period = content["overrides"][storage_key("TransactionStorage", "RetentionPeriod")]
+            .as_str()
+            .unwrap();
+        assert_eq!(period, "00e1f505");
     }
 
     /// Hits the live relay RPCs: every relay chain whose staking moved to

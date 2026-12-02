@@ -13,6 +13,7 @@ and, starting with 0.5.0, `zombie-bite-core` (the library it is built on).
 ### Fixed
 
 - `--stack` with Westend as the relay now sets `ZOMBIE_IS_WESTEND` for doppelganger, as a public Westend bite does, so the relay sync skips the GRANDPA justification checks Westend's history fails ([#177]).
+- A bitten transaction-storage chain such as Bulletin now continues to produce blocks: its `RetentionPeriod` is set to 100,000,000 blocks, since the fork doesn't contain the stored data a storage proof requires ([#177]).
 
 ## [0.7.1] - 2026-11-17
 
