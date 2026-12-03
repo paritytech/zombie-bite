@@ -34,7 +34,8 @@ use zombienet_provider::Provider;
 use zombienet_support::fs::local::LocalFileSystem;
 
 use crate::utils::{
-    get_header_from_block, get_random_port, localize_config, para_head_key, HeadData,
+    get_header_from_block, get_random_port, localize_config, para_head_key, spec_chain_id,
+    HeadData, WESTEND_SPEC_ID,
 };
 
 use crate::config::{
@@ -327,7 +328,7 @@ pub async fn bite(
     let sync_chain_in_path = if sync_chain == "kusama" {
         "ksmcc3".to_string()
     } else if sync_chain == "westend" {
-        "westend2".to_string()
+        WESTEND_SPEC_ID.to_string()
     } else {
         spec_chain_id(&r_chain_spec_path).await?
     };
@@ -492,19 +493,6 @@ pub async fn bite(
     clean_up_dir_for_step(global_base_dir, Step::Bite, &relay_chain, &paras_to).await?;
 
     Ok(())
-}
-
-/// `id` of a chain-spec, which is the directory the node stores its db under.
-async fn spec_chain_id(spec_path: &str) -> Result<String, anyhow::Error> {
-    let content = fs::read_to_string(spec_path)
-        .await
-        .map_err(|e| anyhow!("can't read chain-spec {spec_path}: {e}"))?;
-    let spec: serde_json::Value = serde_json::from_str(&content)
-        .map_err(|e| anyhow!("chain-spec {spec_path} is not valid json: {e}"))?;
-    spec["id"]
-        .as_str()
-        .map(str::to_string)
-        .ok_or_else(|| anyhow!("chain-spec {spec_path} has no 'id'"))
 }
 
 fn build_manifest(
