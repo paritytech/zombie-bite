@@ -777,17 +777,9 @@ async fn generate_config(
     database: &str,
     req_cores: u32,
 ) -> Result<NetworkConfig, String> {
-    let leaked_rust_log = env::var("RUST_LOG_RC").unwrap_or_else(|_| {
-        String::from(
-            "babe=debug,grandpa=info,runtime=debug,consensus::common=debug,parachain=debug,parachain::gossip-support=info",
-        )
-    });
-
-    let para_leaked_rust_log = env::var("RUST_LOG_COL").unwrap_or_else(|_| {
-        String::from(
-            "aura=debug,runtime=debug,cumulus-consensus=debug,consensus::common=debug,parachain::collation-generation=debug,parachain::collator-protocol=debug,parachain=debug,xcm=debug",
-        )
-    });
+    // Nodes log at the binary's default level unless these ask for more.
+    let rc_log = env::var("RUST_LOG_RC").ok().filter(|v| !v.is_empty());
+    let para_log = env::var("RUST_LOG_COL").ok().filter(|v| !v.is_empty());
 
     let (chain_spec_path, db_path) = if let Ok(ci_path) = env::var("ZOMBIE_BITE_CI_PATH") {
         let chain_spec_path = PathBuf::from(relaychain.spec_path.as_str());
@@ -891,13 +883,16 @@ async fn generate_config(
     // config a new network with dynamic validators
     let mut config = NetworkConfigBuilder::new().with_relaychain(|r| {
         let mut default_args = vec![
-            ("-l", leaked_rust_log.as_str()).into(),
             "--discover-local".into(),
             "--allow-private-ip".into(),
             "--no-hardware-benchmarks".into(),
             ("--state-pruning", get_state_pruning_config().as_str()).into(),
             ("--database", database).into(),
         ];
+
+        if let Some(log) = &rc_log {
+            default_args.push(("-l", log.as_str()).into());
+        }
 
         if let Ok(extra_args) = env::var("ZOMBIE_BITE_RC_EXTRA_ARGS") {
             for extra in extra_args.split(',') {
@@ -947,7 +942,6 @@ async fn generate_config(
     for (para, chain_spec_path, db_path, para_rpc_port) in prepared_paras {
         let mut para_default_args = vec![
             ("--relay-chain-rpc-urls", "{{ZOMBIE:alice:internal_ws_uri}}").into(),
-            ("-l", para_leaked_rust_log.as_str()).into(),
             "--force-authoring".into(),
             "--discover-local".into(),
             "--allow-private-ip".into(),
@@ -955,6 +949,10 @@ async fn generate_config(
             ("--state-pruning", get_state_pruning_config().as_str()).into(),
             ("--database", database).into(),
         ];
+
+        if let Some(log) = &para_log {
+            para_default_args.push(("-l", log.as_str()).into());
+        }
 
         if let Ok(extra_args) = env::var("ZOMBIE_BITE_AH_EXTRA_ARGS") {
             for extra in extra_args.split(',') {
@@ -1270,8 +1268,12 @@ mod test {
         assert!(validate_parachain_specs(&config).await.is_ok());
     }
 
+    // Serialises tests that set or read the env vars `generate_config` uses.
+    static ENV_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
     #[tokio::test]
     async fn test_generate_config() {
+        let _env = ENV_LOCK.lock().await;
         // test extra args in env
         unsafe {
             std::env::set_var(
@@ -1324,6 +1326,76 @@ mod test {
         assert!(toml.contains("--db-cache=24000"));
     }
 
+    #[tokio::test]
+    async fn generate_config_sets_log_level_only_from_env() {
+        let _env = ENV_LOCK.lock().await;
+
+        let dir = std::env::temp_dir().join(format!("zb-log-args-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let artifact = |name: &str, para_id: Option<u32>| {
+            let spec = dir.join(format!("{name}.json"));
+            let snap = dir.join(format!("{name}.tgz"));
+            std::fs::write(&spec, "{}").unwrap();
+            std::fs::write(&snap, b"dummy").unwrap();
+            ChainArtifact {
+                cmd: name.into(),
+                image: None,
+                chain: name.into(),
+                spec_path: spec.to_string_lossy().into(),
+                snap_path: snap.to_string_lossy().into(),
+                snap_bytes: None,
+                override_wasm: None,
+                para_id,
+                cores: 1,
+            }
+        };
+        let dump = || async {
+            generate_config(
+                artifact("polkadot", None),
+                vec![artifact("asset-hub-polkadot", Some(1000))],
+                None,
+                "rocksdb",
+                1,
+            )
+            .await
+            .unwrap()
+            .dump_to_toml()
+            .unwrap()
+        };
+
+        // Unset and empty both mean "no -l".
+        for value in [None, Some("")] {
+            unsafe {
+                match value {
+                    Some(v) => {
+                        std::env::set_var("RUST_LOG_RC", v);
+                        std::env::set_var("RUST_LOG_COL", v);
+                    }
+                    None => {
+                        std::env::remove_var("RUST_LOG_RC");
+                        std::env::remove_var("RUST_LOG_COL");
+                    }
+                }
+            }
+            let toml = dump().await;
+            assert!(!toml.contains("\"-l="), "{value:?}: {toml}");
+        }
+
+        unsafe {
+            std::env::set_var("RUST_LOG_RC", "babe=trace");
+            std::env::set_var("RUST_LOG_COL", "aura=trace");
+        }
+        let toml = dump().await;
+        unsafe {
+            std::env::remove_var("RUST_LOG_RC");
+            std::env::remove_var("RUST_LOG_COL");
+        }
+        assert!(toml.contains("\"-l=babe=trace\""), "{toml}");
+        assert!(toml.contains("\"-l=aura=trace\""), "{toml}");
+
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
     /// A bite past the seven dev accounts spawns one validator per core plus
     /// a spare, and the validators written to the relay's state are exactly
     /// the spawned nodes, with the keys their keystores are filled from.
@@ -1337,6 +1409,8 @@ mod test {
             overrides::generate_default_overrides_for_rc,
             utils::ValidatorKeys,
         };
+
+        let _env = ENV_LOCK.lock().await;
 
         let req_cores = 9;
         let dir = std::env::temp_dir().join(format!("zb-validators-{}", std::process::id()));

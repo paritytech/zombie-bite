@@ -10,6 +10,12 @@ and, starting with 0.5.0, `zombie-bite-core` (the library it is built on).
 
 ## [Unreleased]
 
+### Changed
+
+- The bitten network's relay nodes and collators no longer get a `-l` with
+  `debug` targets, so they log at the binary's default level. Set `RUST_LOG_RC`
+  / `RUST_LOG_COL` to get more.
+
 ### Fixed
 
 - `--stack` with Westend as the relay now sets `ZOMBIE_IS_WESTEND` for doppelganger, as a public Westend bite does, so the relay sync skips the GRANDPA justification checks Westend's history fails ([#177]).
